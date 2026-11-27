@@ -62,3 +62,4 @@ pdfs/
 # Agentes e instrucciones internas
 AGENTS.md
 docs/
+!docs/DOCUMENTACION_SISTEMA.md
