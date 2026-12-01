@@ -1,0 +1,496 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[spanish,es-tabla,shorthands=off]{babel}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{parskip}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{microtype}
+
+\geometry{margin=2.5cm}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  urlcolor=blue!50!black,
+  citecolor=blue!50!black,
+  pdftitle={Documentación del Sistema - Labtronix Metrology},
+  pdfauthor={Labtronix Metrology}
+}
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{Labtronix Metrology}
+\rhead{Documentación del Sistema}
+\cfoot{\thepage}
+
+\definecolor{codebg}{RGB}{245,245,245}
+\definecolor{codeframe}{RGB}{220,220,220}
+\lstdefinestyle{plain}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeframe},
+  breaklines=true,
+  breakatwhitespace=false,
+  columns=fullflexible,
+  keepspaces=true,
+  showstringspaces=false,
+  upquote=true,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1
+           {ñ}{{\~n}}1 {Ñ}{{\~N}}1 {ü}{{\"u}}1 {Ü}{{\"U}}1
+           {¿}{{?`}}1 {¡}{{!`}}1 {—}{{---}}1 {→}{{$\rightarrow$}}1
+           {_}{{\_}}1
+}
+\lstset{style=plain}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+  \IfFileExists{../log_Labronix-Cuadrado.png}{\includegraphics[width=3.5cm]{../log_Labronix-Cuadrado.png}\\[1.2cm]}{\vspace{2cm}}
+  {\Huge\bfseries Documentación del Sistema\\[0.4cm]}
+  {\LARGE Labtronix Metrology\\[1.2cm]}
+  {\large Plataforma web de gestión para laboratorio de metrología\\[0.8cm]}
+  \rule{\textwidth}{0.4pt}\\[0.8cm]
+  {\large
+  \begin{tabular}{rl}
+    \textbf{Proyecto:} & Labtronix Metrology \\
+    \textbf{Repositorio:} & \texttt{Camiloc7/labtronixmetrology} \\
+    \textbf{Rama:} & \texttt{main} \\
+    \textbf{Fecha de generación:} & 30/11/2026 \\
+    \textbf{Fuente:} & \texttt{docs/DOCUMENTACION\_SISTEMA.md} \\
+  \end{tabular}
+  }
+  \vfill
+  {\small Documento generado para entrega técnica/operativa. Describe arquitectura, módulos, flujos, datos, despliegue y operación según el estado actual del repositorio.}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Resumen}
+
+\textbf{Labtronix Metrology} es una plataforma web para la operación de un laboratorio de metrología. Cubre la gestión comercial y operativa: clientes, cotizaciones, requisiciones, equipos, órdenes de trabajo, trazabilidad, solicitudes por correo/formulario público, usuarios, notificaciones, dashboard gerencial e importación/exportación.
+
+\subsection{Stack actual}
+
+\begin{tabularx}{\textwidth}{@{}L{3.2cm}L{4.2cm}Y@{}}
+\toprule
+\textbf{Capa} & \textbf{Tecnología} & \textbf{Detalle} \\
+\midrule
+Frontend & Next.js 16.2.11 + React 19 + TypeScript & App Router, Tailwind 4, Framer Motion, Recharts, Axios, Socket.IO client, react-hot-toast \\
+Backend & NestJS 11 + TypeScript & API REST \texttt{/api/v1}, Swagger, JWT en cookies HttpOnly, TypeORM, Passport Google OAuth \\
+Base de datos & PostgreSQL 15 & Contenedor Docker en VPS; TypeORM entities; migraciones SQL versionadas \\
+Cache/infra & Redis 7 & Contenedor provisionado; \textbf{sin uso activo en la app} actualmente \\
+Archivos/fotos & Cloudinary & Fotos OT y soportes de cotización; acceso autenticado con URL firmada por backend \\
+PDFs/Excel & pdfmake, exceljs & Cotizaciones, técnicas, OT, requisiciones, exportaciones \\
+Tiempo real & Socket.IO & Gateway de órdenes de trabajo \\
+Despliegue & VPS Ubuntu + Docker Compose + PM2 + Nginx + Certbot & GitHub Actions ejecuta checks y despliega por SSH \\
+\bottomrule
+\end{tabularx}
+
+\section{Estructura del repositorio}
+
+\begin{lstlisting}
+labtronixmetrology/
+├── backend/                  # API NestJS
+│   ├── src/
+│   │   ├── activity-logs/    # Auditoría de acciones
+│   │   ├── auth/             # Login, refresh, logout, me, Google OAuth
+│   │   ├── clients/          # CRUD clientes + contactos
+│   │   ├── cloudinary/       # Upload/delete/signed URL
+│   │   ├── common/           # Guards, decoradores, DTOs, validación uploads, Excel
+│   │   ├── dashboard/        # KPIs, métricas, alertas, export
+│   │   ├── database/         # seed.ts, migraciones SQL
+│   │   ├── email-requests/   # Solicitudes internas + contacto público
+│   │   ├── equipment/        # Equipos y recepciones
+│   │   ├── import/           # Importación Excel legacy
+│   │   ├── notifications/    # Notificaciones
+│   │   ├── quotes/           # Cotizaciones, items, tracking, PDF/Excel, soporte, requisición
+│   │   ├── requisitions/     # Requisiciones a compras
+│   │   ├── settings/         # Configuración clave/valor
+│   │   ├── users/            # Gestión usuarios
+│   │   └── work-orders/      # OT, items, estados, fotos, sticker, PDF/Excel, gateway WS
+│   └── .env.example
+├── frontend/                 # Next.js App Router
+│   ├── app/
+│   │   ├── (auth)/login/
+│   │   ├── (dashboard)/      # Área privada
+│   │   └── (public)/         # Sitio público
+│   ├── components/
+│   ├── lib/                  # api.ts, types, hooks, utils, public-paths
+│   └── proxy.ts              # Protección de rutas por cookie JWT
+├── docs/                     # Documentación
+├── nginx/labtronix.conf      # Referencia de Nginx en VPS
+├── scripts/
+│   ├── deploy.sh             # Deploy en VPS
+│   └── db-migrate.sh         # Migraciones SQL
+├── docker-compose.yml        # PostgreSQL + Redis
+└── ecosystem.config.js       # PM2
+\end{lstlisting}
+
+\section{Arquitectura de ejecución}
+
+\begin{lstlisting}
+Internet
+  │
+  ├── HTTPS :443 Nginx (Certbot)
+  │     ├── /api/*        -> http://127.0.0.1:3001 (NestJS)
+  │     ├── /socket.io/*  -> http://127.0.0.1:3001 (Socket.IO)
+  │     └── /             -> http://127.0.0.1:3000 (Next.js)
+  │
+VPS
+  ├── PM2: labtronix-backend  (NestJS dist/main.js, port 3001)
+  ├── PM2: labtronix-frontend (next start, port 3000)
+  ├── Docker: labtronix_postgres (127.0.0.1:5432)
+  └── Docker: labtronix_redis    (127.0.0.1:6379, sin uso activo)
+\end{lstlisting}
+
+\subsection{Comportamiento importante}
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Frontend} consume backend vía \texttt{NEXT\_PUBLIC\_API\_URL} (\texttt{/api/v1}).
+  \item \textbf{Auth} usa cookies HttpOnly: \texttt{jwt} (access) y \texttt{refresh\_token} (refresh, path \texttt{/api/v1/auth/refresh}).
+  \item \textbf{Proxy frontend} (\texttt{frontend/proxy.ts}) redirige a \texttt{/login} si no hay cookie \texttt{jwt} en rutas privadas. Las rutas públicas se definen en \texttt{frontend/lib/public-paths.ts}.
+  \item \textbf{Axios interceptor} intenta refresh en 401 y evita redirigir a login en rutas públicas.
+  \item \textbf{Swagger}: disponible en \texttt{/api/docs} fuera de producción o con \texttt{ENABLE\_SWAGGER=true}.
+  \item \textbf{CORS}: permite \texttt{FRONTEND\_URL}.
+  \item \textbf{Rate limit}: guard global + guard específico de login.
+\end{itemize}
+
+\section{Entornos y configuración}
+
+\subsection{Backend (\texttt{backend/.env})}
+
+Variables relevantes según \texttt{backend/.env.example}:
+
+\begin{tabularx}{\textwidth}{@{}L{5.2cm}Y@{}}
+\toprule
+\textbf{Variable} & \textbf{Propósito} \\
+\midrule
+\texttt{DATABASE\_HOST/PORT/NAME/USER/PASSWORD} & Conexión PostgreSQL \\
+\texttt{JWT\_SECRET}, \texttt{JWT\_EXPIRES\_IN} & Access token \\
+\texttt{JWT\_REFRESH\_SECRET}, \texttt{JWT\_REFRESH\_EXPIRES\_IN} & Refresh token \\
+\texttt{FRONTEND\_URL} & CORS y redirect OAuth \\
+\texttt{API\_URL} & Base pública del backend para OAuth callback \\
+\texttt{PORT} & Puerto API, default 3001 \\
+\texttt{NODE\_ENV} & \texttt{development/production} \\
+\texttt{ENABLE\_SWAGGER} & Swagger en producción \\
+\texttt{TRUST\_PROXY} & Confiar \texttt{X-Forwarded-*} detrás de Nginx \\
+\texttt{COOKIE\_SECURE} & Cookies Secure en prod \\
+\texttt{GOOGLE\_CLIENT\_ID/SECRET} & OAuth Google \\
+\texttt{GOOGLE\_ALLOWED\_DOMAINS} & Dominios permitidos para auto-registro Google; vacío = no auto-registro \\
+\texttt{DEFAULT\_IMPORT\_PASSWORD} & Contraseña temporal para usuarios importados \\
+\texttt{UPLOAD\_MAX\_EXCEL\_MB}, \texttt{UPLOAD\_MAX\_IMAGE\_MB} & Límites de carga \\
+\texttt{CLOUDINARY\_CLOUD\_NAME/API\_KEY/API\_SECRET} & Cloudinary \\
+\texttt{SEED\_*\_PASSWORD} & Solo seed inicial; no conservar en producción \\
+\bottomrule
+\end{tabularx}
+
+\subsection{Frontend (\texttt{frontend/.env.example})}
+
+\begin{tabularx}{\textwidth}{@{}L{5.2cm}Y@{}}
+\toprule
+\textbf{Variable} & \textbf{Propósito} \\
+\midrule
+\texttt{NEXT\_PUBLIC\_API\_URL} & URL base API, ej. \texttt{https://labtronix1.duckdns.org/api/v1} \\
+\texttt{NEXT\_PUBLIC\_SITE\_URL} & URL pública del sitio \\
+\bottomrule
+\end{tabularx}
+
+\section{Modelo de datos (alto nivel)}
+
+\subsection{Usuarios y seguridad}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{User}: \texttt{name}, \texttt{email}, \texttt{passwordHash}, \texttt{role}, \texttt{isActive}, \texttt{googleId}, refresh tokens hasheados actual/anterior, intentos fallidos/bloqueo.
+  \item \textbf{Roles}: \texttt{ADMIN}, \texttt{COMERCIAL}, \texttt{TECNICO}.
+\end{itemize}
+
+\subsection{Clientes}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Client}: datos empresa/NIT, campos legacy de contacto, \texttt{contacts} JSONB, dirección/ciudad/notas, activo.
+  \item \textbf{ClientContact} (JSONB): \texttt{id}, \texttt{type} (\texttt{GENERAL|TECNICO|COMPRAS|OTRO}), \texttt{name}, \texttt{position}, \texttt{phones[]}, \texttt{emails[]}, \texttt{isPrimary}.
+\end{itemize}
+
+\subsection{Cotizaciones}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Quote}: número, cliente, creador, estado, total, notas, validez, canal solicitud, soporte Cloudinary, contactos snapshot JSONB, condiciones comerciales, vínculo requisición.
+  \item \textbf{QuoteItem}: descripción, cantidad, precio, subtotal y campos técnicos/equipo.
+  \item \textbf{QuoteHistory}: auditoría de cambios.
+  \item \textbf{ServiceTracking}: trazabilidad operativa/comercial post-cotización.
+\end{itemize}
+
+\subsection{Requisiciones}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Requisition}: consecutivo \texttt{REQ-0000}, actividad, fecha, datos certificado, \texttt{quoteNumber}, \texttt{quoteId}, solicitante/autorizador, items.
+  \item \textbf{RequisitionItem}: descripción, cantidad, unidad.
+\end{itemize}
+
+\subsection{Equipos y OT}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Equipment}: equipo del cliente, código interno, marca/modelo/serie/capacidad/ubicación.
+  \item \textbf{EquipmentReception}: recepción asociable a cotización/cliente.
+  \item \textbf{WorkOrder}: OT, cliente, cotización opcional, datos de servicio/certificado/solicitante/autorizador.
+  \item \textbf{WorkOrderItem}: equipo, técnico asignado, tipo servicio \texttt{PROPIO|TERCERIZADO}, estado, notas, sticker impreso, despacho.
+  \item \textbf{WorkOrderPhoto}: foto en Cloudinary (\texttt{publicId}, descripción, uploader).
+  \item \textbf{StatusHistory}: historial de cambios de estado por item OT.
+\end{itemize}
+
+\subsection{Otros}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{EmailRequest}: contenido crudo, datos extraídos, estado \texttt{PENDIENTE|PROCESADO|DESCARTADO}.
+  \item \textbf{Notification}: notificaciones del sistema.
+  \item \textbf{ActivityLog}: auditoría.
+  \item \textbf{Setting}: configuración clave/valor.
+\end{itemize}
+
+\section{Roles y permisos (prácticos)}
+
+\begin{tabularx}{\textwidth}{@{}Yccc@{}}
+\toprule
+\textbf{Área} & \textbf{ADMIN} & \textbf{COMERCIAL} & \textbf{TECNICO} \\
+\midrule
+Dashboard gerencial & Sí & No & No \\
+Usuarios & Sí & No & No \\
+Clientes & CRUD & CRUD & Lectura según endpoint \\
+Cotizaciones & Sí & Sí & Lectura/descargas/tracking \\
+Soporte cotización & Subir/ver & Subir/ver & Ver \\
+Requisiciones & CRUD completo & Crear/editar/ver & Ver/descargar \\
+Equipos & Sí & Sí & Según endpoint \\
+Órdenes de trabajo & Sí & Lectura & Operación técnica \\
+Fotos OT & Sí & --- & Sí \\
+Email requests & Sí & Sí & No \\
+Import Excel legacy & Sí & --- & --- \\
+Configuración/settings & ADMIN & --- & --- \\
+Logs actividad & ADMIN & --- & --- \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\noindent\textit{La fuente exacta son los decoradores \texttt{@Roles(...)} en cada controlador.}
+
+\section{Módulos y rutas}
+
+\subsection{Auth (\texttt{/auth})}
+\begin{itemize}[leftmargin=*]
+  \item \texttt{POST /auth/login}: login con email/password, rate limit, cookies JWT.
+  \item \texttt{POST /auth/refresh}: rota refresh token; reutilización revoca sesión.
+  \item \texttt{POST /auth/logout}: limpia cookies y revoca refresh.
+  \item \texttt{GET /auth/me}: usuario actual.
+  \item \texttt{GET /auth/google} + \texttt{/auth/google/callback}: OAuth Google. Auto-registro solo si dominio en \texttt{GOOGLE\_ALLOWED\_DOMAINS}.
+\end{itemize}
+
+\subsection{Clientes (\texttt{/clients})}
+\begin{itemize}[leftmargin=*]
+  \item Listado paginado, detalle, crear, actualizar, desactivar.
+  \item Modelo actual soporta \texttt{contacts[]} además de campos legacy.
+  \item UI: \texttt{/clients}, \texttt{/clients/new}, \texttt{/clients/[id]}.
+\end{itemize}
+
+\subsection{Cotizaciones (\texttt{/quotes})}
+\begin{itemize}[leftmargin=*]
+  \item CRUD, paginación/búsqueda, historial, tracking.
+  \item Export/import Excel.
+  \item PDF comercial, PDF técnico, Excel técnico.
+  \item Soporte de solicitud: \texttt{POST /:id/support}, \texttt{GET /:id/support}.
+  \item Requisición desde cotización: \texttt{POST /:id/requisition} (idempotente).
+  \item UI: \texttt{/quotes}, \texttt{/quotes/new}, \texttt{/quotes/[id]}.
+\end{itemize}
+
+\textbf{Flujo cotización:}
+\begin{enumerate}[leftmargin=*]
+  \item Comercial crea cotización con cliente, items, canal, condiciones y contactos.
+  \item Opcionalmente adjunta soporte (pantallazo/correo/registro).
+  \item Puede marcar ``Generar requisición a compras'': se crea/vincula requisición con consecutivo automático.
+  \item Se puede generar PDF comercial/técnico, Excel técnico, actualizar estado y tracking.
+\end{enumerate}
+
+\subsection{Requisiciones (\texttt{/requisitions})}
+\begin{itemize}[leftmargin=*]
+  \item CRUD, PDF, Excel.
+  \item Consecutivo automático \texttt{REQ-0000} si no llega.
+  \item Idempotencia por \texttt{quoteId}.
+  \item UI: \texttt{/requisitions}, \texttt{/requisitions/new}, \texttt{/requisitions/[id]}.
+\end{itemize}
+
+\subsection{Equipos (\texttt{/equipment})}
+\begin{itemize}[leftmargin=*]
+  \item CRUD equipos, recepciones por cotización, sincronización desde cotización.
+  \item UI: \texttt{/equipment}, \texttt{/equipment/new}.
+\end{itemize}
+
+\subsection{Órdenes de trabajo (\texttt{/work-orders})}
+\begin{itemize}[leftmargin=*]
+  \item CRUD OT, stats, historial por item, sticker, cambio estado por item.
+  \item Fotos por item: subida a Cloudinary, eliminación.
+  \item PDF/Excel por OT; import Excel.
+  \item Socket.IO para eventos de creación/actualización.
+  \item UI: \texttt{/work-orders}, \texttt{/work-orders/new}, \texttt{/work-orders/[id]}.
+\end{itemize}
+
+\textbf{Flujo OT:}
+\begin{enumerate}[leftmargin=*]
+  \item Se crea OT para cliente/cotización con items/equipos.
+  \item Técnico actualiza estado por item: \texttt{RECIBIDO -> EN\_PROCESO -> CALIBRADO -> LISTO\_ENVIO -> DESPACHADO}.
+  \item Puede adjuntar fotos, imprimir sticker, generar PDF/Excel.
+\end{enumerate}
+
+\subsection{Solicitudes email / contacto público}
+\begin{itemize}[leftmargin=*]
+  \item Interno: \texttt{/email-requests}, crear/procesar/descartar/export/import.
+  \item Público: \texttt{/public/contact} recibe formulario del sitio público.
+  \item UI interna: \texttt{/email-requests}.
+\end{itemize}
+
+\subsection{Dashboard (\texttt{/dashboard})}
+\begin{itemize}[leftmargin=*]
+  \item KPIs, cotizaciones por estado, revenue timeline, métricas avanzadas, alertas, export Excel.
+  \item Solo ADMIN.
+  \item UI: \texttt{/dashboard}.
+\end{itemize}
+
+\subsection{Usuarios, Admin, Settings, Notificaciones, Import}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Users}: \texttt{/users}, CRUD básico y desactivación.
+  \item \textbf{Notifications}: listar recientes, marcar leída.
+  \item \textbf{Activity logs}: \texttt{/activity-logs}, consulta ADMIN.
+  \item \textbf{Settings}: servicio de settings; revisar controlador/UI antes de documentar endpoints públicos.
+  \item \textbf{Import}: \texttt{/import/excel} para carga legacy/admin.
+\end{itemize}
+
+\subsection{Sitio público}
+Rutas públicas: \texttt{/}, \texttt{/servicios}, \texttt{/acreditacion}, \texttt{/equipos}, \texttt{/sobre-nosotros}, \texttt{/login} y assets permitidos por proxy. El contenido visual debe respetar \texttt{docs/PUBLIC-DESIGN-SYSTEM.md} y \texttt{docs/PUBLIC-CONTENT-INVENTORY.md} cuando existan cambios de diseño.
+
+\section{Flujos clave}
+
+\subsection{Autenticación}
+\begin{lstlisting}
+Usuario -> /login -> POST /auth/login
+Backend valida credenciales/bloqueo -> set cookies jwt + refresh_token
+Frontend /auth/me -> carga usuario
+401 en API privada -> interceptor intenta /auth/refresh
+Refresh OK -> reintenta request
+Refresh inválido/reutilizado -> limpia cookies y redirige a /login (si ruta privada)
+\end{lstlisting}
+
+\subsection{Cotización a Requisición}
+\begin{lstlisting}
+Crear/editar cotización
+  -> guardar datos comerciales/contactos/canal
+  -> opcional subir soporte a Cloudinary (autenticado)
+  -> marcar/generar requisición
+      -> POST /quotes/:id/requisition
+      -> backend busca requisición por quoteId/requisitionId
+      -> si existe: retorna existente (idempotente)
+      -> si no: genera consecutivo REQ-0000, crea requisición, vincula quote.requisitionId
+\end{lstlisting}
+
+\subsection{Soporte de cotización}
+\begin{lstlisting}
+Usuario sube archivo -> POST /quotes/:id/support (multipart)
+Backend valida tipo/tamaño -> sube a Cloudinary folder labtronix/quote-support
+Guarda publicId/name/mime en quote
+Ver soporte -> GET /quotes/:id/support -> backend genera signed URL -> frontend abre URL
+\end{lstlisting}
+
+\subsection{OT y fotos}
+\begin{lstlisting}
+Crear OT -> items/equipos
+Técnico cambia estado item -> StatusHistory + notificación/evento WS
+Subir foto -> Cloudinary autenticado -> guardar WorkOrderPhoto
+Consultar OT -> backend agrega photo.url firmada calculada
+\end{lstlisting}
+
+\section{Despliegue y operación}
+
+\subsection{CI/CD}
+Workflow: \texttt{.github/workflows/deploy.yml}
+\begin{itemize}[leftmargin=*]
+  \item Trigger: push a \texttt{main} o manual.
+  \item \texttt{checks}: instala deps, build backend, test backend \texttt{--runInBand}, test public routes frontend, build frontend.
+  \item \texttt{deploy}: SSH al VPS y ejecuta \texttt{bash scripts/deploy.sh}.
+\end{itemize}
+
+\subsection{Script de deploy (\texttt{scripts/deploy.sh})}
+\begin{enumerate}[leftmargin=*]
+  \item \texttt{git fetch/reset/clean} a \texttt{origin/main}.
+  \item \texttt{docker compose up -d}.
+  \item Espera PostgreSQL.
+  \item \texttt{bash scripts/db-migrate.sh}.
+  \item Build backend (\texttt{npm install --include=dev \&\& npm run build}).
+  \item Build frontend (\texttt{rm -rf .next}, install, build).
+  \item \texttt{pm2 reload/start ecosystem.config.js --update-env}.
+  \item Health checks backend/frontend.
+  \item Si falla, intenta rollback de aplicación al commit previo; \textbf{no revierte migraciones DB}.
+\end{enumerate}
+
+\subsection{Comandos útiles}
+
+\begin{lstlisting}[language=bash]
+# Desarrollo
+cd backend && npm run start:dev
+cd frontend && npm run dev
+
+# Build
+cd backend && npm run build
+cd frontend && npm run build
+
+# Tests backend
+cd backend && npm.cmd test -- --runInBand
+
+# Deploy manual VPS (solo con aprobación)
+ssh labtronix "cd /home/camilo/labtronixmetrology && bash scripts/deploy.sh"
+\end{lstlisting}
+
+\section{Observaciones y deuda actual}
+
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{README raíz desactualizado}: menciona Next 14, estructura antigua y no incluye módulos nuevos (requisitions, dashboard, notifications, settings, import, cloudinary, soporte cotización, contactos JSONB, migraciones SQL). \textit{Nota: el README fue actualizado en el commit de documentación; mantenerlo sincronizado con cambios futuros.}
+  \item \textbf{Cloudinary en prod}: requiere credenciales reales; sin ellas, carga/ver soporte/fotos falla.
+  \item \textbf{Google OAuth}: depende de credenciales y dominio/configuración.
+  \item \textbf{Redis}: contenedor activo, sin uso funcional en app; evaluar retiro o uso real.
+  \item \textbf{TypeORM \texttt{synchronize}}: activo fuera de producción; en producción se depende de migraciones SQL. Mantener migraciones idempotentes.
+  \item \textbf{Edición cotización}: la captura completa de nuevos campos está más madura en ``nueva cotización'' que en edición detallada.
+  \item \textbf{Import/export contactos}: \texttt{contacts[]} no está totalmente integrado a importaciones legacy/exportaciones.
+  \item \textbf{PDF ``toda la info''}: validar checklist exacto con Johana para PDF comercial/técnico.
+  \item \textbf{Seguridad operativa}: revisar \texttt{SEED\_*\_PASSWORD}, backups offsite, hardening SSH/actualizaciones.
+\end{enumerate}
+
+\section{Referencias rápidas de archivos}
+
+\begin{tabularx}{\textwidth}{@{}L{5.5cm}Y@{}}
+\toprule
+\textbf{Área} & \textbf{Ruta} \\
+\midrule
+API cliente frontend & \texttt{frontend/lib/api.ts} \\
+Tipos frontend & \texttt{frontend/lib/types/index.ts} \\
+Rutas públicas & \texttt{frontend/lib/public-paths.ts} \\
+Protección rutas & \texttt{frontend/proxy.ts} \\
+Bootstrap backend & \texttt{backend/src/main.ts}, \texttt{backend/src/app.module.ts} \\
+Deploy & \texttt{scripts/deploy.sh}, \texttt{scripts/db-migrate.sh}, \texttt{.github/workflows/deploy.yml} \\
+Nginx & \texttt{nginx/labtronix.conf} \\
+Migraciones & \texttt{backend/src/database/migrations/*.sql} \\
+Requerimientos Johana recientes & \texttt{003\_johana\_quote\_contacts\_requisition.sql}, módulos quotes/requisitions/clients \\
+\bottomrule
+\end{tabularx}
+
+\vfill
+\noindent\small Documento fuente: \texttt{docs/DOCUMENTACION\_SISTEMA.md}. Este archivo LaTeX fue generado para entrega y puede compilarse con \texttt{pdflatex}.
+
+\end{document}
