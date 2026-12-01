@@ -17,6 +17,8 @@
 \usepackage{enumitem}
 \usepackage{float}
 \usepackage{microtype}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc,backgrounds}
 
 \geometry{margin=2.5cm}
 \hypersetup{
@@ -147,20 +149,33 @@ labtronixmetrology/
 
 \section{Arquitectura de ejecución}
 
-\begin{lstlisting}
-Internet
-  │
-  ├── HTTPS :443 Nginx (Certbot)
-  │     ├── /api/*        -> http://127.0.0.1:3001 (NestJS)
-  │     ├── /socket.io/*  -> http://127.0.0.1:3001 (Socket.IO)
-  │     └── /             -> http://127.0.0.1:3000 (Next.js)
-  │
-VPS
-  ├── PM2: labtronix-backend  (NestJS dist/main.js, port 3001)
-  ├── PM2: labtronix-frontend (next start, port 3000)
-  ├── Docker: labtronix_postgres (127.0.0.1:5432)
-  └── Docker: labtronix_redis    (127.0.0.1:6379, sin uso activo)
-\end{lstlisting}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=8mm and 10mm,
+  box/.style={draw, rounded corners=3pt, align=center, fill=white, inner sep=6pt, font=\small},
+  svc/.style={box, minimum width=3.8cm, minimum height=1.2cm},
+  infra/.style={box, minimum width=3.8cm, minimum height=1.0cm, fill=gray!8},
+  line/.style={-{Latex[length=2.2mm]}, thick, draw=gray!70},
+  lbl/.style={font=\scriptsize, fill=white, inner sep=1pt, text=gray!50!black}
+]
+\node[box, minimum width=4.5cm, fill=blue!4] (internet) {\textbf{Internet / Navegador}};
+\node[box, below=of internet, minimum width=8.5cm, fill=gray!6] (nginx) {\textbf{Nginx :443} (HTTPS, Certbot)\\\scriptsize /api/* \quad /socket.io/* \quad /};
+\node[svc, below left=14mm and -5mm of nginx] (backend) {\textbf{Backend NestJS}\\\scriptsize :3001 · PM2\\\scriptsize API REST + Socket.IO};
+\node[svc, below=14mm of nginx] (frontend) {\textbf{Frontend Next.js}\\\scriptsize :3000 · PM2\\\scriptsize App Router};
+\node[svc, below right=14mm and -5mm of nginx] (docker) {\textbf{Docker Compose}\\\scriptsize PostgreSQL :5432\\\scriptsize Redis :6379 (sin uso activo)};
+\node[infra, below=of backend] (cloud) {\textbf{Cloudinary}\\\scriptsize Fotos/soportes autenticados};
+
+\draw[line] (internet) -- (nginx);
+\draw[line] (nginx.south west) ++(18mm,0) -- node[lbl,left] {/api, /socket.io} (backend.north);
+\draw[line] (nginx) -- node[lbl,right] {/} (frontend.north);
+\draw[line] (nginx.south east) ++(-18mm,0) -- (docker.north);
+\draw[line] (backend) -- (cloud);
+\draw[line,<->] (backend.east) -- node[lbl,above] {datos} (frontend.west);
+\draw[line] (backend.east |- docker.west) -- (docker.west);
+\end{tikzpicture}
+\caption{Arquitectura de ejecución de Labtronix Metrology.}
+\end{figure}
 
 \subsection{Comportamiento importante}
 
@@ -390,16 +405,27 @@ Refresh inválido/reutilizado -> limpia cookies y redirige a /login (si ruta pri
 \end{lstlisting}
 
 \subsection{Cotización a Requisición}
-\begin{lstlisting}
-Crear/editar cotización
-  -> guardar datos comerciales/contactos/canal
-  -> opcional subir soporte a Cloudinary (autenticado)
-  -> marcar/generar requisición
-      -> POST /quotes/:id/requisition
-      -> backend busca requisición por quoteId/requisitionId
-      -> si existe: retorna existente (idempotente)
-      -> si no: genera consecutivo REQ-0000, crea requisición, vincula quote.requisitionId
-\end{lstlisting}
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+  node distance=7mm and 8mm,
+  box/.style={draw, rounded corners=3pt, align=center, fill=white, inner sep=5pt, font=\scriptsize, minimum width=2.7cm, minimum height=1.1cm},
+  line/.style={-{Latex[length=2mm]}, thick, draw=gray!70}
+]
+\node[box, fill=blue!4] (q) {\textbf{Cotización}\\canal/contactos/soporte};
+\node[box, right=of q] (mark) {\textbf{Generar requisición}\\\texttt{POST /quotes/:id/requisition}};
+\node[box, above right=2mm and 10mm of mark, fill=green!5] (exists) {\textbf{Ya existe}\\Retorna existente\\(idempotente)};
+\node[box, below right=2mm and 10mm of mark, fill=orange!6] (create) {\textbf{No existe}\\Crea \texttt{REQ-0000}\\Vincula cotización};
+\node[box, right=52mm of mark, fill=gray!6] (link) {\textbf{Vínculo}\\\texttt{quote.requisitionId}\\\texttt{requisition.quoteId}};
+
+\draw[line] (q) -- (mark);
+\draw[line] (mark.east) -- ++(4mm,0) |- (exists.west);
+\draw[line] (mark.east) -- ++(4mm,0) |- (create.west);
+\draw[line] (exists.east) -| (link.north);
+\draw[line] (create.east) -| (link.south);
+\end{tikzpicture}
+\caption{Flujo de generación idempotente de requisición desde cotización.}
+\end{figure}
 
 \subsection{Soporte de cotización}
 \begin{lstlisting}
