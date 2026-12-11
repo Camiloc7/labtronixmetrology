@@ -54,8 +54,24 @@ export default function ImportPage() {
           Importar Datos
         </h1>
         <p style={{ color: 'var(--color-text-muted)' }}>
-          Sube un archivo Excel con la hoja de clientes (columnas como COD_CLIENTE, NombreEmpresa/RAZON_SOCIAL, NIT, Contacto, Telefono, Email, Direccion, Ciudad, Estado). Los clientes existentes se actualizan por NIT o código.
+          Sube un archivo Excel con la hoja de clientes. Los clientes existentes se actualizan por NIT, código o nombre, y se crean los nuevos.
         </p>
+        <div style={{
+          marginTop: 16,
+          padding: '14px 18px',
+          border: '1px solid var(--color-border)',
+          borderRadius: 'var(--radius-md)',
+          background: 'var(--color-surface)',
+          fontSize: '0.82rem',
+          color: 'var(--color-text-muted)',
+          lineHeight: 1.7,
+        }}>
+          <div style={{ fontWeight: 700, color: 'var(--color-text)', marginBottom: 6 }}>Columnas reconocidas</div>
+          <div><strong>NombreEmpresa</strong> / RAZON_SOCIAL (obligatorio), <strong>NIT</strong>, COD_CLIENTE, Contacto / CONTACTO_TEC, Cargo, Telefono, TELEFONO_COM, Email, Direccion, Ciudad, Estado, Observaciones.</div>
+          <div style={{ marginTop: 6 }}>
+            Se guardan <strong>todos</strong> los teléfonos y correos, incluso si vienen varios en una celda (separados por / o ;) o en las columnas Telefono y TELEFONO_COM a la vez. Cuando el cargo va vacío, se infiere del trato (Ing., Sr., Sra.) y del correo (administracion@, facturacion@, calidad@, metrologia@, compras@...) y se registra en el contacto.
+          </div>
+        </div>
       </div>
 
       <FileUpload

@@ -5,6 +5,12 @@ import { Client } from './entities/client.entity';
 import { CreateClientDto } from './dto/create-client.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
 import { ExcelService } from '../common/excel/excel.service';
+import {
+  joinForLegacy,
+  parseClientRow,
+  splitPhones,
+  splitEmails,
+} from '../common/utils/client-import';
 
 import { PaginationDto } from '../common/dto/pagination.dto';
 import { PaginatedResult } from '../common/interfaces/paginated-result.interface';
@@ -71,18 +77,45 @@ export class ClientsService {
 
   async exportToExcel(): Promise<Buffer> {
     const clients = await this.clientsRepo.find({ order: { createdAt: 'DESC' } });
-    const data = clients.map((client) => ({
-      NombreEmpresa: client.companyName,
-      NIT: client.nit,
-      Contacto: client.contactName,
-      Telefono: client.phone,
-      Email: client.email,
-      Direccion: client.address,
-      Ciudad: client.city,
-      Notas: client.notes,
-      Activo: client.isActive ? 'SI' : 'NO',
-      ID: client.id,
-    }));
+    // El Excel exportado usa las mismas columnas que acepta el importador,
+    // para poder descargar, editar y volver a subir sin perder teléfonos,
+    // correos ni el cargo del contacto.
+    const data = clients.map((client) => {
+      const contacts = client.contacts || [];
+      const primary = contacts.find((c) => c.isPrimary) || contacts[0];
+      const phones = [
+        ...new Set([
+          ...contacts.flatMap((c) => c.phones || []),
+          ...splitPhones(client.phone),
+          ...splitPhones(client.telefonoTecnico),
+          ...splitPhones(client.telefonoComercial),
+        ]),
+      ].filter(Boolean);
+      const emails = [
+        ...new Set([
+          ...contacts.flatMap((c) => c.emails || []),
+          ...splitEmails(client.email),
+          ...splitEmails(client.emailTecnico),
+          ...splitEmails(client.emailComercial),
+        ]),
+      ].filter(Boolean);
+      return {
+        COD_CLIENTE: client.codCliente,
+        NombreEmpresa: client.companyName,
+        NIT: client.nit,
+        Contacto: primary?.name || client.contactName,
+        CONTACTO_TEC: primary?.name || client.contactoTecnico,
+        Cargo: primary?.position || '',
+        Telefono: joinForLegacy(phones, 250),
+        TELEFONO_COM: joinForLegacy(splitPhones(client.telefonoComercial), 250),
+        Email: joinForLegacy(emails, 250, '; '),
+        Direccion: client.address,
+        Ciudad: client.city,
+        Estado: client.isActive ? 'Activo' : 'Inactivo',
+        Notas: client.notes,
+        ID: client.id,
+      };
+    });
     return this.excelService.exportToExcel(data, 'Clientes');
   }
 
@@ -92,36 +125,46 @@ export class ClientsService {
     let updated = 0;
 
     for (const row of data) {
-      const nit = row['NIT'] ? String(row['NIT']).trim() : null;
-      const companyName = row['NombreEmpresa'] ? String(row['NombreEmpresa']).trim() : null;
-      
-      if (!companyName) continue; // El nombre es obligatorio
+      const parsed = parseClientRow(row);
+      if (!parsed.companyName) continue; // El nombre es obligatorio
 
       let client: Client | null = null;
-      if (nit) {
-        client = await this.clientsRepo.findOne({ where: { nit } });
-      } else if (companyName) {
-        client = await this.clientsRepo.findOne({ where: { companyName } });
+      if (parsed.nit) {
+        client = await this.clientsRepo.findOne({ where: { nit: parsed.nit } });
+      }
+      if (!client && parsed.codCliente) {
+        client = await this.clientsRepo.findOne({ where: { codCliente: parsed.codCliente } });
+      }
+      if (!client) {
+        client = await this.clientsRepo.findOne({ where: { companyName: parsed.companyName } });
       }
 
-      const payload = {
-        companyName,
-        nit: nit || undefined,
-        contactName: row['Contacto'] || undefined,
-        phone: row['Telefono'] ? String(row['Telefono']) : undefined,
-        email: row['Email'] || undefined,
-        address: row['Direccion'] || undefined,
-        city: row['Ciudad'] || undefined,
-        notes: row['Notas'] || undefined,
-        isActive: row['Estado'] === 'Inactivo' ? false : true,
+      const payload: Partial<Client> = {
+        companyName: parsed.companyName,
+        nit: parsed.nit || (client?.nit ?? undefined),
+        codCliente: parsed.codCliente || (client?.codCliente ?? undefined),
+        contactName: parsed.contactName || (client?.contactName ?? undefined),
+        contactoTecnico: parsed.contactName || (client?.contactoTecnico ?? undefined),
+        contactoComercial: parsed.contactName || (client?.contactoComercial ?? undefined),
+        phone: joinForLegacy(parsed.phones) || client?.phone,
+        telefonoTecnico: joinForLegacy(parsed.tecnicoPhones) || client?.telefonoTecnico,
+        telefonoComercial: joinForLegacy(parsed.comercialPhones) || client?.telefonoComercial,
+        email: joinForLegacy(parsed.emails, 200, '; ') || client?.email,
+        emailTecnico: joinForLegacy(parsed.emails, 200, '; ') || client?.emailTecnico,
+        emailComercial: joinForLegacy(parsed.emails, 200, '; ') || client?.emailComercial,
+        address: parsed.address || client?.address,
+        city: parsed.city || client?.city,
+        notes: parsed.notes || client?.notes,
+        isActive: parsed.isActive === null ? (client?.isActive ?? true) : parsed.isActive,
       };
+      // contacts[] conserva TODOS los teléfonos, correos y el cargo inferido.
+      if (parsed.contact) payload.contacts = [parsed.contact];
 
       if (client) {
         await this.clientsRepo.save({ ...client, ...payload });
         updated++;
       } else {
-        const newClient = this.clientsRepo.create(payload);
-        await this.clientsRepo.save(newClient);
+        await this.clientsRepo.save(this.clientsRepo.create(payload));
         created++;
       }
     }

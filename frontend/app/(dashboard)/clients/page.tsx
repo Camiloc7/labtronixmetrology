@@ -69,14 +69,18 @@ export default function ClientsPage() {
   };
 
   const CLIENTS_COLUMNS = [
-    { name: 'NombreEmpresa', description: 'Nombre del cliente', required: true },
-    { name: 'NIT', description: 'Número de identificación tributaria (Llave única)' },
-    { name: 'Contacto', description: 'Nombre del contacto principal' },
-    { name: 'Telefono', description: 'Teléfono de contacto' },
-    { name: 'Email', description: 'Correo electrónico' },
+    { name: 'NombreEmpresa', description: 'Nombre o razón social del cliente', required: true },
+    { name: 'NIT', description: 'Número de identificación tributaria (llave única)' },
+    { name: 'COD_CLIENTE', description: 'Código interno del cliente' },
+    { name: 'Contacto / CONTACTO_TEC', description: 'Nombre de la persona de contacto (Ing., Sr., Sra....)' },
+    { name: 'Cargo', description: 'Cargo del contacto; si va vacío se infiere del trato y del correo' },
+    { name: 'Telefono', description: 'Teléfonos, varios separados por / o ; (se guardan todos)' },
+    { name: 'TELEFONO_COM', description: 'Teléfono comercial / con extensión; se suma a los anteriores' },
+    { name: 'Email', description: 'Correos, varios separados por ; (se guardan todos)' },
     { name: 'Direccion', description: 'Dirección física' },
     { name: 'Ciudad', description: 'Ciudad' },
     { name: 'Estado', description: 'Activo o Inactivo' },
+    { name: 'Notas / Observaciones', description: 'Notas del cliente' },
   ];
 
   return (

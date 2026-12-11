@@ -6,33 +6,12 @@ import { Client } from '../clients/entities/client.entity';
 import { Quote } from '../quotes/entities/quote.entity';
 import { ServiceTracking } from '../quotes/entities/service-tracking.entity';
 import { EquipmentReception } from '../equipment/entities/equipment-reception.entity';
-
-function normalizeNit(nit: any): string | null {
-  if (!nit) return null;
-  const str = String(nit).replace(/[.,\s]/g, '');
-  if (str === '-' || str === '') return null;
-  return str;
-}
-
-function normalizeText(value: any): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'object') {
-    if ('text' in (value as any) && (value as any).text) return String((value as any).text).trim();
-    if ('result' in (value as any) && (value as any).result) return String((value as any).result).trim();
-    if ('hyperlink' in (value as any) && (value as any).hyperlink) return String((value as any).text || (value as any).hyperlink).trim();
-  }
-  const str = String(value).trim();
-  return str === '' ? null : str;
-}
-
-function parseActive(value: any): boolean | null {
-  const raw = normalizeText(value);
-  if (!raw) return null;
-  const v = raw.toLowerCase();
-  if (['activo', 'active', 'si', 'sí', '1', 'true'].includes(v)) return true;
-  if (['inactivo', 'inactive', 'no', '0', 'false'].includes(v)) return false;
-  return null;
-}
+import {
+  joinForLegacy,
+  normalizeNit,
+  normalizeText,
+  parseClientRow,
+} from '../common/utils/client-import';
 
 @Injectable()
 export class ImportService {
@@ -97,9 +76,8 @@ export class ImportService {
 
       for (const row of rows) {
         try {
-          const codCliente = normalizeText(row['COD_CLIENTE'] || row['COD_CLIENTE_2']);
-          const companyName = normalizeText(row['RAZON_SOCIAL'] || row['NombreEmpresa'] || row['CLIENTE']);
-          const normalizedNit = normalizeNit(row['NIT']);
+          const parsed = parseClientRow(row);
+          const { codCliente, companyName, nit: normalizedNit } = parsed;
 
           // Skip empty/template rows
           if (!companyName && !normalizedNit && !codCliente) continue;
@@ -125,48 +103,27 @@ export class ImportService {
           client.codCliente = (codCliente || client.codCliente || null) as any;
           client.companyName = companyName;
           client.nit = (normalizedNit || client.nit || null) as any;
-          client.address = (normalizeText(row['DIRECCION'] || row['Dirección'] || row['Direccion']) || null) as any;
-          client.city = (normalizeText(row['CUIDAD'] || row['CIUDAD'] || row['Ciudad']) || null) as any;
+          client.address = parsed.address as any;
+          client.city = parsed.city as any;
+          client.notes = parsed.notes as any;
+          if (parsed.isActive !== null) client.isActive = parsed.isActive;
 
-          // Real client sheet uses generic contact fields; legacy uses TEC/COM columns.
-          const genericContact = normalizeText(row['Contacto'] || row['CONTACTO']);
-          const genericPhone = normalizeText(row['Telefono'] || row['Teléfono'] || row['TELEFONO']);
-          const genericEmail = normalizeText(row['Email'] || row['EMAIL'] || row['Correo']);
+          // Campos legacy: el primer valor para no exceder el largo de columna.
+          // La lista completa vive en contacts[].phones / contacts[].emails.
+          client.contactoTecnico = (parsed.contactName || null) as any;
+          client.telefonoTecnico = joinForLegacy(parsed.tecnicoPhones) as any;
+          client.emailTecnico = joinForLegacy(parsed.emails, 200, '; ') as any;
+          client.contactoComercial = (parsed.contactName || null) as any;
+          client.telefonoComercial = joinForLegacy(parsed.comercialPhones) as any;
+          client.emailComercial = joinForLegacy(parsed.emails, 200, '; ') as any;
+          client.contactName = (parsed.contactName || client.contactName || null) as any;
+          client.phone = joinForLegacy(parsed.phones) || client.phone;
+          client.email = joinForLegacy(parsed.emails) || client.email;
 
-          client.contactoTecnico = (normalizeText(row['CONTACTO_TEC']) || null) as any;
-          client.emailTecnico = (normalizeText(row['EMAIL_TEC']) || null) as any;
-          client.telefonoTecnico = (normalizeText(row['TELEFONO_TEC']) || null) as any;
-
-          client.contactoComercial = (normalizeText(row['CONTACTO_COM'] || genericContact) || null) as any;
-          client.emailComercial = (normalizeText(row['EMAIL_COM'] || genericEmail) || null) as any;
-          client.telefonoComercial = (normalizeText(row['TELEFONO_COM'] || genericPhone) || null) as any;
-
-          // Keep legacy primary contact in sync for listings that use it.
-          if (!client.contactName) client.contactName = (client.contactoComercial || client.contactoTecnico || genericContact || null) as any;
-          if (!client.email) client.email = (client.emailComercial || client.emailTecnico || genericEmail || null) as any;
-          if (!client.phone) client.phone = (client.telefonoComercial || client.telefonoTecnico || genericPhone || null) as any;
-
-          const notes = normalizeText(row['Observaciones'] || row['OBSERVACIONES']);
-          client.notes = (notes || null) as any;
-
-          const active = parseActive(row['Estado'] ?? row['ESTADO']);
-          if (active !== null) client.isActive = active;
-
-          // Build contacts[] when the sheet provides structured contact info.
-          const contactName = genericContact || client.contactoComercial || client.contactoTecnico;
-          const contactEmail = genericEmail || client.emailComercial || client.emailTecnico;
-          const contactPhone = genericPhone || client.telefonoComercial || client.telefonoTecnico;
-          const contactPosition = normalizeText(row['Cargo'] || row['CARGO']);
-          if ((!client.contacts || client.contacts.length === 0) && (contactName || contactEmail || contactPhone)) {
-            client.contacts = [{
-              id: `import-${(codCliente || normalizedNit || companyKey || 'row').toString().slice(0, 40)}`,
-              type: 'COMPRAS',
-              name: contactName || companyName,
-              position: contactPosition || undefined,
-              phones: contactPhone ? [contactPhone] : [],
-              emails: contactEmail ? [contactEmail] : [],
-              isPrimary: true,
-            }];
+          // contacts[] es la fuente de verdad de la UI: todos los teléfonos,
+          // todos los correos y el cargo inferido del tratamiento/correo.
+          if (parsed.contact) {
+            client.contacts = [parsed.contact];
           }
 
           client = await this.clientRepo.save(client);
