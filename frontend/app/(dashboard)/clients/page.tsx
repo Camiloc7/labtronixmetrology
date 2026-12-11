@@ -74,7 +74,7 @@ export default function ClientsPage() {
     { name: 'COD_CLIENTE', description: 'Código interno del cliente' },
     { name: 'Contacto / CONTACTO_TEC', description: 'Nombre de la persona de contacto (Ing., Sr., Sra....)' },
     { name: 'Cargo', description: 'Cargo del contacto; si va vacío se infiere del trato y del correo' },
-    { name: 'Telefono', description: 'Varios separados por / o ;. Se guardan sin guiones ni espacios y se separan los celulares de 10 dígitos' },
+    { name: 'Telefono', description: 'Varios separados por / o ;. Se guardan sin guiones ni espacios, conservando las extensiones, y se separan los celulares de 10 dígitos' },
     { name: 'TELEFONO_COM', description: 'Teléfono comercial / con extensión; se suma a los anteriores' },
     { name: 'Email', description: 'Correos, varios separados por ; (se guardan todos)' },
     { name: 'Direccion', description: 'Dirección física' },

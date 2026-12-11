@@ -85,28 +85,67 @@ function rawText(value: any): string | null {
   return String(value).trim();
 }
 
+/** Separa guiones de formato (320-271-3315) de guiones que separan valores. */
+function phoneCandidates(fragment: string): { digits: string[]; ext: string | null } {
+  let ext: string | null = null;
+  const cleaned = fragment.replace(
+    /(?:ext|extension)\s*\.?\s*:?\s*(\d+)/gi,
+    (_m, n) => {
+      ext = n;
+      return ' ';
+    },
+  );
+  const parts = cleaned
+    .split(/-+/)
+    .map((p) => p.replace(/\D/g, ''))
+    .filter(Boolean);
+  // Todas cortas y el total plausible => es un solo número escrito con guiones.
+  if (
+    parts.length > 1 &&
+    parts.every((p) => p.length <= 4) &&
+    parts.join('').length >= 7
+  ) {
+    return { digits: [parts.join('')], ext };
+  }
+  return { digits: parts, ext };
+}
+
 export function splitPhones(value: any): string[] {
   const raw = rawText(value);
   if (!raw) return [];
   const out: string[] = [];
 
+  const appendExt = (index: number, values: string[]) => {
+    if (index < 0 || !values.length) return;
+    const existing = out[index].match(/ Ext\. (.+)$/);
+    const all = existing ? [...existing[1].split(', '), ...values] : values;
+    out[index] = `${out[index].replace(/ Ext\. .+$/, '')} Ext. ${[...new Set(all)].join(', ')}`;
+  };
+
   for (const fragment of raw.split(/[\/;,\n]+/)) {
-    let ext: string | null = null;
-    const cleaned = fragment.replace(
-      /(?:ext|extension)\s*\.?\s*:?\s*(\d+)/gi,
-      (_m, n) => {
-        ext = n;
-        return ' ';
-      },
-    );
-    const digits = cleaned.replace(/\D/g, '');
-    const nums = splitDigitRuns(digits).filter((n) => n.length >= 7);
-    if (!nums.length) continue;
-    if (ext) nums[nums.length - 1] += ` Ext. ${ext}`;
+    const { digits, ext } = phoneCandidates(fragment);
+    const nums: string[] = [];
+    const extensions: string[] = [];
+    if (ext) extensions.push(ext);
+
+    for (const part of digits) {
+      for (const n of splitDigitRuns(part)) {
+        // 7+ dígitos es un teléfono; 3-6 son extensiones sueltas (ej. listas
+        // de extensiones separadas por guiones tras un número principal).
+        if (n.length >= 7) nums.push(n);
+        else if (n.length >= 3) extensions.push(n);
+      }
+    }
+    if (!nums.length) {
+      // Fragmento con solo extensiones: se suman al último número emitido.
+      appendExt(out.length - 1, extensions);
+      continue;
+    }
     out.push(...nums);
+    appendExt(out.length - 1, extensions);
   }
 
-  return dedupeBy(out, (p) => p.replace(/\D/g, ''));
+  return dedupePhones(out);
 }
 
 /** Igual que splitPhones, pero para correos (separados por ";", "," o espacios). */
@@ -120,6 +159,19 @@ export function splitEmails(value: any): string[] {
       .filter((e) => e.includes('@')),
     (e) => e.toLowerCase(),
   );
+}
+
+/** Dedupe por número base, conservando la versión que trae extensiones. */
+export function dedupePhones(values: string[]): string[] {
+  const map = new Map<string, string>();
+  for (const value of values) {
+    const key = value.split(' Ext.')[0];
+    const prev = map.get(key);
+    if (!prev || (value.includes(' Ext.') && !prev.includes(' Ext.'))) {
+      map.set(key, value);
+    }
+  }
+  return [...map.values()];
 }
 
 function dedupeBy(values: string[], key: (v: string) => string): string[] {  const seen = new Set<string>();
@@ -240,10 +292,7 @@ export function parseClientRow(row: Record<string, any>): ParsedClientRow {
     row['TELEFONO_TEC'] ?? row['Telefono'] ?? row['Teléfono'] ?? row['TELEFONO'],
   );
   const comercialPhones = splitPhones(row['TELEFONO_COM']);
-  const phones = dedupeBy(
-    [...tecnicoPhones, ...comercialPhones],
-    (p) => p.replace(/\D/g, ''),
-  );
+  const phones = dedupePhones([...tecnicoPhones, ...comercialPhones]);
 
   const emails = dedupeBy(
     [

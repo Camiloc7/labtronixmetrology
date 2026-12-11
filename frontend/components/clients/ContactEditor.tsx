@@ -42,7 +42,7 @@ export default function ContactEditor({ value, onChange }: { value: ClientContac
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <div style={{ fontWeight: 700 }}>Contactos</div>
-          <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>Agrega contactos técnicos, de compras u otros. Cada persona puede tener cargo y varios teléfonos/correos. Los teléfonos se guardan sin guiones ni espacios; si pegas varios celulares se separan automáticamente.</div>
+          <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>Agrega contactos técnicos, de compras u otros. Cada persona puede tener cargo y varios teléfonos/correos. Los teléfonos se guardan sin guiones ni espacios, conservando sus extensiones; si pegas varios celulares se separan automáticamente.</div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn--secondary btn--sm" onClick={() => add('TECNICO')}><Plus size={14} /> T?cnico</button>

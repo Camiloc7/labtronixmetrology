@@ -69,7 +69,7 @@ export default function ImportPage() {
           <div style={{ fontWeight: 700, color: 'var(--color-text)', marginBottom: 6 }}>Columnas reconocidas</div>
           <div><strong>NombreEmpresa</strong> / RAZON_SOCIAL (obligatorio), <strong>NIT</strong>, COD_CLIENTE, Contacto / CONTACTO_TEC, Cargo, Telefono, TELEFONO_COM, Email, Direccion, Ciudad, Estado, Observaciones.</div>
           <div style={{ marginTop: 6 }}>
-            Se guardan <strong>todos</strong> los teléfonos y correos, incluso si vienen varios en una celda (separados por / o ;) o en las columnas Telefono y TELEFONO_COM a la vez. Los teléfonos se dejan solo con sus dígitos (sin guiones, paréntesis ni espacios), se separan los celulares de 10 dígitos que empiezan en 3 y se conserva la extensión como Ext. N. Cuando el cargo va vacío, se infiere del trato (Ing., Sr., Sra.) y del correo (administracion@, facturacion@, calidad@, metrologia@, compras@...) y se registra en el contacto.
+            Se guardan <strong>todos</strong> los teléfonos y correos, incluso si vienen varios en una celda (separados por / o ;) o en las columnas Telefono y TELEFONO_COM a la vez. Los teléfonos se dejan solo con sus dígitos (sin guiones, paréntesis ni espacios), se separan los celulares de 10 dígitos que empiezan en 3 y se conservan las extensiones como `Ext. N` (o `Ext. N, M, ...` cuando hay varias). Cuando el cargo va vacío, se infiere del trato (Ing., Sr., Sra.) y del correo (administracion@, facturacion@, calidad@, metrologia@, compras@...) y se registra en el contacto.
           </div>
         </div>
       </div>
