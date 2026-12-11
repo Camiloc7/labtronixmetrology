@@ -40,26 +40,72 @@ export function parseActive(value: any): boolean | null {
   return null;
 }
 
-/**
- * Un cliente puede traer varios teléfonos en una misma celda, separados por
- * "/", ";", "," o salto de línea. Las extensiones ("Ext. 1103") se conservan
- * junto al número al que pertenecen.
- */
-export function splitPhones(value: any): string[] {
-  const raw = normalizeText(value);
-  if (!raw) return [];
-  const parts = raw
-    .split(/[\/;,\n]+|\s{2,}/)
-    .map((p) => p.replace(/\s+/g, ' ').trim())
-    .filter(Boolean);
+// Celular colombiano: 10 dígitos, empieza en 3 y el segundo dígito es 0-3 o 5.
+// Se usa SOLO para separar números cuando vienen pegados; no altera los dígitos.
+const MOBILE_10 = /^3[01235]\d{8}$/;
+
+function splitDigitRuns(digits: string): string[] {
+  if (!digits) return [];
   const out: string[] = [];
-  for (const part of parts) {
-    if (/^(ext|ext\.|extension|exts)\b/i.test(part) && out.length) {
-      out[out.length - 1] += ` ${part}`;
+  let buffer = '';
+  let i = 0;
+  while (i < digits.length) {
+    const candidate = digits.slice(i, i + 10);
+    if (MOBILE_10.test(candidate)) {
+      if (buffer) {
+        out.push(buffer);
+        buffer = '';
+      }
+      out.push(candidate);
+      i += 10;
     } else {
-      out.push(part);
+      buffer += digits[i];
+      i++;
     }
   }
+  if (buffer) out.push(buffer);
+  return out;
+}
+
+/**
+ * Deja los números tal como vienen (no añade indicativos ni cambia su largo),
+ * quitando únicamente los separadores visuales: guiones, paréntesis y espacios.
+ * Cuando una celda trae varios números, separa cada bloque de 10 dígitos que
+ * empiece en 3 (celular). La extensión se conserva como sufijo "Ext. N".
+ */
+/** Como normalizeText, pero conservando los saltos de línea (separan números). */
+function rawText(value: any): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'object') {
+    const text =
+      (value as any).text ?? (value as any).result ?? (value as any).hyperlink;
+    if (text === undefined || text === null) return null;
+    return String(text).trim();
+  }
+  return String(value).trim();
+}
+
+export function splitPhones(value: any): string[] {
+  const raw = rawText(value);
+  if (!raw) return [];
+  const out: string[] = [];
+
+  for (const fragment of raw.split(/[\/;,\n]+/)) {
+    let ext: string | null = null;
+    const cleaned = fragment.replace(
+      /(?:ext|extension)\s*\.?\s*:?\s*(\d+)/gi,
+      (_m, n) => {
+        ext = n;
+        return ' ';
+      },
+    );
+    const digits = cleaned.replace(/\D/g, '');
+    const nums = splitDigitRuns(digits).filter((n) => n.length >= 7);
+    if (!nums.length) continue;
+    if (ext) nums[nums.length - 1] += ` Ext. ${ext}`;
+    out.push(...nums);
+  }
+
   return dedupeBy(out, (p) => p.replace(/\D/g, ''));
 }
 

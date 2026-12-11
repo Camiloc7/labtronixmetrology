@@ -1,6 +1,7 @@
  'use client';
 import { Plus, Trash } from '@phosphor-icons/react';
 import type { ClientContact, ClientContactType } from '@/lib/types';
+import { splitPhones } from '@/lib/utils/phones';
 
 const TYPES: { value: ClientContactType; label: string }[] = [
   { value: 'TECNICO', label: 'T?cnico' },
@@ -28,13 +29,20 @@ export default function ContactEditor({ value, onChange }: { value: ClientContac
   const removeArr = (i: number, key: 'phones' | 'emails', arrIdx: number) => {
     const arr = (contacts[i][key] || []).filter((_, j) => j !== arrIdx); update(i, { [key]: arr.length ? arr : [''] } as any);
   };
+  /** Al salir del campo se limpian los separadores y se separan los celulares de 10 dígitos. */
+  const normalizePhone = (i: number, arrIdx: number, val: string) => {
+    const parts = splitPhones(val);
+    const arr = [...(contacts[i].phones || [])];
+    arr.splice(arrIdx, 1, ...(parts.length ? parts : ['']));
+    update(i, { phones: arr } as any);
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <div style={{ fontWeight: 700 }}>Contactos</div>
-          <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>Agrega contactos t?cnicos, de compras u otros. Cada persona puede tener cargo y varios tel?fonos/correos.</div>
+          <div style={{ fontSize: 12, color: 'var(--color-text-muted)' }}>Agrega contactos técnicos, de compras u otros. Cada persona puede tener cargo y varios teléfonos/correos. Los teléfonos se guardan sin guiones ni espacios; si pegas varios celulares se separan automáticamente.</div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn--secondary btn--sm" onClick={() => add('TECNICO')}><Plus size={14} /> T?cnico</button>
@@ -63,7 +71,7 @@ export default function ContactEditor({ value, onChange }: { value: ClientContac
               <label className="form-label">Tel?fonos</label>
               {(c.phones?.length ? c.phones : ['']).map((ph, pi) => (
                 <div key={pi} style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-                  <input className="form-input" value={ph} onChange={(e) => updateArr(i, 'phones', pi, e.target.value)} placeholder="3001234567" />
+                  <input className="form-input" value={ph} onChange={(e) => updateArr(i, 'phones', pi, e.target.value)} onBlur={(e) => normalizePhone(i, pi, e.target.value)} placeholder="3001234567" />
                   <button type="button" className="btn btn--ghost btn--sm" onClick={() => removeArr(i, 'phones', pi)}><Trash size={14} /></button>
                 </div>
               ))}
