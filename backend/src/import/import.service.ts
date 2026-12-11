@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+﻿import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as ExcelJS from 'exceljs';
@@ -12,6 +12,26 @@ function normalizeNit(nit: any): string | null {
   const str = String(nit).replace(/[.,\s]/g, '');
   if (str === '-' || str === '') return null;
   return str;
+}
+
+function normalizeText(value: any): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === 'object') {
+    if ('text' in (value as any) && (value as any).text) return String((value as any).text).trim();
+    if ('result' in (value as any) && (value as any).result) return String((value as any).result).trim();
+    if ('hyperlink' in (value as any) && (value as any).hyperlink) return String((value as any).text || (value as any).hyperlink).trim();
+  }
+  const str = String(value).trim();
+  return str === '' ? null : str;
+}
+
+function parseActive(value: any): boolean | null {
+  const raw = normalizeText(value);
+  if (!raw) return null;
+  const v = raw.toLowerCase();
+  if (['activo', 'active', 'si', 'sí', '1', 'true'].includes(v)) return true;
+  if (['inactivo', 'inactive', 'no', '0', 'false'].includes(v)) return false;
+  return null;
 }
 
 @Injectable()
@@ -42,8 +62,23 @@ export class ImportService {
       errores: [] as string[],
     };
 
-    // 1. Process "Clientes"
-    const sheetClientes = workbook.getWorksheet('Clientes');
+    // 1. Process "Clientes" (supports legacy "Clientes" and real "Clientes..." sheets)
+    let sheetClientes = workbook.getWorksheet('Clientes');
+    if (!sheetClientes) {
+      sheetClientes = workbook.worksheets.find((s) => {
+        const name = s.name
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        return name.includes('cliente');
+      });
+    }
+    if (!sheetClientes) {
+      sheetClientes = workbook.worksheets.find((s) => {
+        const headers = this.getHeaders(s);
+        return headers.includes('NIT') && (headers.includes('RAZON_SOCIAL') || headers.includes('NombreEmpresa'));
+      });
+    }
 
     // In-memory cache for speed
     const dbClients = await this.clientRepo.find();
@@ -53,22 +88,24 @@ export class ImportService {
 
     for (const c of dbClients) {
       if (c.nit) clientByNit.set(c.nit, c);
-      if (c.companyName) clientByName.set(c.companyName, c);
-      if (c.codCliente) clientByCod.set(c.codCliente, c);
+      if (c.companyName) clientByName.set(this.normalizeCompanyKey(c.companyName), c);
+      if (c.codCliente) clientByCod.set(String(c.codCliente).trim(), c);
     }
 
     if (sheetClientes) {
       const rows = this.extractData(sheetClientes);
 
-      const newClientsToSave: Client[] = [];
       for (const row of rows) {
         try {
-          const codCliente = row['COD_CLIENTE'] || row['COD_CLIENTE_2'];
-          const companyName = row['RAZON_SOCIAL'];
+          const codCliente = normalizeText(row['COD_CLIENTE'] || row['COD_CLIENTE_2']);
+          const companyName = normalizeText(row['RAZON_SOCIAL'] || row['NombreEmpresa'] || row['CLIENTE']);
+          const normalizedNit = normalizeNit(row['NIT']);
+
+          // Skip empty/template rows
+          if (!companyName && !normalizedNit && !codCliente) continue;
           if (!companyName) continue;
 
           let client: Client | null = null;
-          const normalizedNit = normalizeNit(row['NIT']);
 
           if (normalizedNit && clientByNit.has(normalizedNit)) {
             client = clientByNit.get(normalizedNit)!;
@@ -76,46 +113,78 @@ export class ImportService {
           if (!client && codCliente && clientByCod.has(codCliente)) {
             client = clientByCod.get(codCliente)!;
           }
-          if (!client && companyName && clientByName.has(companyName)) {
-            client = clientByName.get(companyName)!;
+          const companyKey = this.normalizeCompanyKey(companyName);
+          if (!client && companyKey && clientByName.has(companyKey)) {
+            client = clientByName.get(companyKey)!;
           }
 
           if (!client) {
             client = this.clientRepo.create();
           }
 
-          client.codCliente = codCliente;
+          client.codCliente = (codCliente || client.codCliente || null) as any;
           client.companyName = companyName;
-          client.nit = normalizedNit as string;
-          client.address = row['DIRECCION'];
-          client.city = row['CUIDAD'];
+          client.nit = (normalizedNit || client.nit || null) as any;
+          client.address = (normalizeText(row['DIRECCION'] || row['Dirección'] || row['Direccion']) || null) as any;
+          client.city = (normalizeText(row['CUIDAD'] || row['CIUDAD'] || row['Ciudad']) || null) as any;
 
-          client.contactoTecnico = row['CONTACTO_TEC'];
-          client.emailTecnico = row['EMAIL_TEC'];
-          client.telefonoTecnico = row['TELEFONO_TEC'];
+          // Real client sheet uses generic contact fields; legacy uses TEC/COM columns.
+          const genericContact = normalizeText(row['Contacto'] || row['CONTACTO']);
+          const genericPhone = normalizeText(row['Telefono'] || row['Teléfono'] || row['TELEFONO']);
+          const genericEmail = normalizeText(row['Email'] || row['EMAIL'] || row['Correo']);
 
-          client.contactoComercial = row['CONTACTO_COM'];
-          client.emailComercial = row['EMAIL_COM'];
-          client.telefonoComercial = row['TELEFONO_COM'];
+          client.contactoTecnico = (normalizeText(row['CONTACTO_TEC']) || null) as any;
+          client.emailTecnico = (normalizeText(row['EMAIL_TEC']) || null) as any;
+          client.telefonoTecnico = (normalizeText(row['TELEFONO_TEC']) || null) as any;
 
-          client.notes = row['Observaciones'];
+          client.contactoComercial = (normalizeText(row['CONTACTO_COM'] || genericContact) || null) as any;
+          client.emailComercial = (normalizeText(row['EMAIL_COM'] || genericEmail) || null) as any;
+          client.telefonoComercial = (normalizeText(row['TELEFONO_COM'] || genericPhone) || null) as any;
+
+          // Keep legacy primary contact in sync for listings that use it.
+          if (!client.contactName) client.contactName = (client.contactoComercial || client.contactoTecnico || genericContact || null) as any;
+          if (!client.email) client.email = (client.emailComercial || client.emailTecnico || genericEmail || null) as any;
+          if (!client.phone) client.phone = (client.telefonoComercial || client.telefonoTecnico || genericPhone || null) as any;
+
+          const notes = normalizeText(row['Observaciones'] || row['OBSERVACIONES']);
+          client.notes = (notes || null) as any;
+
+          const active = parseActive(row['Estado'] ?? row['ESTADO']);
+          if (active !== null) client.isActive = active;
+
+          // Build contacts[] when the sheet provides structured contact info.
+          const contactName = genericContact || client.contactoComercial || client.contactoTecnico;
+          const contactEmail = genericEmail || client.emailComercial || client.emailTecnico;
+          const contactPhone = genericPhone || client.telefonoComercial || client.telefonoTecnico;
+          const contactPosition = normalizeText(row['Cargo'] || row['CARGO']);
+          if ((!client.contacts || client.contacts.length === 0) && (contactName || contactEmail || contactPhone)) {
+            client.contacts = [{
+              id: `import-${(codCliente || normalizedNit || companyKey || 'row').toString().slice(0, 40)}`,
+              type: 'COMPRAS',
+              name: contactName || companyName,
+              position: contactPosition || undefined,
+              phones: contactPhone ? [contactPhone] : [],
+              emails: contactEmail ? [contactEmail] : [],
+              isPrimary: true,
+            }];
+          }
 
           client = await this.clientRepo.save(client);
 
           // Update Cache
           if (client.nit) clientByNit.set(client.nit, client);
-          if (client.companyName) clientByName.set(client.companyName, client);
-          if (client.codCliente) clientByCod.set(client.codCliente, client);
+          if (client.companyName) clientByName.set(this.normalizeCompanyKey(client.companyName), client);
+          if (client.codCliente) clientByCod.set(String(client.codCliente).trim(), client);
 
           result.clientesImportados++;
         } catch (e: any) {
           result.errores.push(
-            `Error en cliente ${row['RAZON_SOCIAL']}: ${e.message}`,
+            `Error en cliente ${row['RAZON_SOCIAL'] || row['NombreEmpresa'] || row['NIT'] || 'fila'}: ${e.message}`,
           );
         }
       }
     } else {
-      result.errores.push('No se encontró la hoja "Clientes"');
+      result.errores.push('No se encontró la hoja de clientes (esperada "Clientes" o una hoja con columnas NIT/NombreEmpresa)');
     }
 
     // 2. Process "Cotizaciones"
@@ -156,15 +225,15 @@ export class ImportService {
 
           // Find client using cache
           const normalizedNit = normalizeNit(row['NIT']);
-          const companyName =
-            row['Cliente'] || row['NombreCliente'] || row['RAZON_SOCIAL'];
+          const companyName = normalizeText(row['Cliente'] || row['NombreCliente'] || row['RAZON_SOCIAL']);
           let client: Client | null = null;
 
           if (normalizedNit && clientByNit.has(normalizedNit)) {
             client = clientByNit.get(normalizedNit)!;
           }
-          if (!client && companyName && clientByName.has(companyName)) {
-            client = clientByName.get(companyName)!;
+          const companyKey = companyName ? this.normalizeCompanyKey(companyName) : null;
+          if (!client && companyKey && clientByName.has(companyKey)) {
+            client = clientByName.get(companyKey)!;
           }
 
           let quote = quoteByNumber.get(quoteNumber);
@@ -181,12 +250,12 @@ export class ImportService {
           if (!client && (companyName || normalizedNit)) {
             client = this.clientRepo.create({
               companyName: companyName || 'Cliente Importado Sin Nombre',
-              nit: normalizedNit || 'PENDIENTE',
+              nit: (normalizedNit || 'PENDIENTE') as any,
             });
             client = await this.clientRepo.save(client);
             if (client.nit) clientByNit.set(client.nit, client);
             if (client.companyName)
-              clientByName.set(client.companyName, client);
+              clientByName.set(this.normalizeCompanyKey(client.companyName), client);
           }
 
           if (!client) {
@@ -203,7 +272,7 @@ export class ImportService {
           if (!isNaN(valor)) {
             quote.totalValue = valor;
           }
-          quote.notes = row['Observaciones'];
+          quote.notes = (normalizeText(row['Observaciones']) || null) as any;
 
           quote = await this.quoteRepo.save(quote);
           quoteByNumber.set(quoteNumber, quote); // Update cache
@@ -217,24 +286,24 @@ export class ImportService {
           tracking.fechaPactadaServicio = this.parseDate(
             row['Fecha pactada de la Prestación del Servicio'],
           ) as any;
-          tracking.idOrdenTrabajo = row['ID Orden de Trabajo'];
-          tracking.idRequisicion = row['ID Requisición'];
+          tracking.idOrdenTrabajo = normalizeText(row['ID Orden de Trabajo']) as any;
+          tracking.idRequisicion = normalizeText(row['ID Requisición']) as any;
           tracking.fechaReporte = this.parseDate(
             row['Fecha de Reporte'],
           ) as any;
-          tracking.idReporteServicio = row['ID Reporte de Servicio'];
+          tracking.idReporteServicio = normalizeText(row['ID Reporte de Servicio']) as any;
           tracking.fechaRecepcionEquipos = this.parseDate(
             row['Fecha de Recepción de Equipos'],
           ) as any;
-          tracking.idRecepcionEquipos = row['ID Recepción de Equipos'];
+          tracking.idRecepcionEquipos = normalizeText(row['ID Recepción de Equipos']) as any;
           tracking.fechaEntregaOc = this.parseDate(
             row['Fecha de entrega OC'],
           ) as any;
-          tracking.idOrdenCompra = row['ID Orden de Compra'];
+          tracking.idOrdenCompra = normalizeText(row['ID Orden de Compra']) as any;
           tracking.fechaIngresoLabExterno = this.parseDate(
             row['Fecha de Ingreso a Lab. Externo'],
           ) as any;
-          tracking.laboratorioExterno = row['Laboratorio Externo'];
+          tracking.laboratorioExterno = normalizeText(row['Laboratorio Externo']) as any;
           tracking.fechaEntregaEquipoLabExterno = this.parseDate(
             row['Fecha de Entrega del Equipo Lab Externo'],
           ) as any;
@@ -245,23 +314,23 @@ export class ImportService {
             row['Fecha de Entrega del Equipo al Cliente'],
           ) as any;
           tracking.idReporteEntregaServicios =
-            row['ID Reporte Entrega de Servicios'];
+            normalizeText(row['ID Reporte Entrega de Servicios']) as any;
           tracking.fechaReporteEntregaServicio = this.parseDate(
             row['Fecha de Reporte Entrega de Servicio'],
           ) as any;
           tracking.fechaEmisionCertificado = this.parseDate(
             row['Fecha de Emisión del Certificado'],
           ) as any;
-          tracking.idCertificado = row['ID Certificado'];
+          tracking.idCertificado = normalizeText(row['ID Certificado']) as any;
           tracking.fechaEntregaCertificado = this.parseDate(
             row['Fecha de Entrega Certificado'],
           ) as any;
-          tracking.idFactura = row['ID Factura'];
+          tracking.idFactura = normalizeText(row['ID Factura']) as any;
           tracking.fechaFactura = this.parseDate(
             row['Fecha de Factura'],
           ) as any;
           tracking.fechaPago = this.parseDate(row['Fecha de Pago']) as any;
-          tracking.comprobanteEgreso = row['Comprobante de Egreso'];
+          tracking.comprobanteEgreso = normalizeText(row['Comprobante de Egreso']) as any;
 
           tracking = await this.trackingRepo.save(tracking);
           trackingByQuoteId.set(quote.id, tracking); // Update cache
@@ -330,22 +399,22 @@ export class ImportService {
           reception.fechaRecepcion = (this.parseDate(row['Fecha recepción']) ||
             this.parseDate(row['Fecha de Recepción'])) as any;
           reception.cantidad = parseInt(row['Cantidad']) || 1;
-          reception.magnitud = row['Magnitud'];
-          reception.acreditacion = row['Acreditacion'];
-          reception.lugarCalibracion = row['Lugar_Calibracion'];
-          reception.descripcion = row['Descripcion'];
+          reception.magnitud = (normalizeText(row['Magnitud']) || null) as any;
+          reception.acreditacion = (normalizeText(row['Acreditacion']) || null) as any;
+          reception.lugarCalibracion = (normalizeText(row['Lugar_Calibracion']) || null) as any;
+          reception.descripcion = (normalizeText(row['Descripcion']) || null) as any;
           reception.fechaDevolucion = this.parseDate(
             row['Fecha de devolución'],
           ) as any;
-          reception.consecutivoEntrega = row['Consecutivo Entrega'];
-          reception.entregadoPor = row['Entregado por'];
+          reception.consecutivoEntrega = (normalizeText(row['Consecutivo Entrega']) || null) as any;
+          reception.entregadoPor = (normalizeText(row['Entregado por']) || null) as any;
           reception.fechaCalibracion = this.parseDate(
             row['Fecha de Calibración'],
           ) as any;
           reception.fechaEnvioCertificado = this.parseDate(
             row['Fecha de envio de Certificado'],
           ) as any;
-          reception.noCertificado = row['No. Certificado'];
+          reception.noCertificado = (normalizeText(row['No. Certificado']) || null) as any;
 
           reception = await this.receptionRepo.save(reception);
           if (nRecepcion) receptionByN.set(nRecepcion, reception); // Update cache
@@ -362,6 +431,28 @@ export class ImportService {
     return result;
   }
 
+  private getHeaders(worksheet: ExcelJS.Worksheet): string[] {
+    const headerRow = worksheet.getRow(1);
+    const headers: string[] = [];
+    headerRow.eachCell((cell) => {
+      const v = cell.value as any;
+      const text = typeof v === 'object' && v?.text ? v.text : v;
+      if (text !== null && text !== undefined) {
+        headers.push(String(text).replace(/[\n\r]+/g, ' ').replace(/\s+/g, ' ').trim());
+      }
+    });
+    return headers;
+  }
+
+  private normalizeCompanyKey(name: string): string {
+    return String(name)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  }
+
   private extractData(worksheet: ExcelJS.Worksheet): any[] {
     const rows: any[] = [];
     let headers: string[] = [];
@@ -369,7 +460,7 @@ export class ImportService {
     worksheet.eachRow((row, rowNumber) => {
       if (rowNumber === 1) {
         headers = (row.values as any[]).slice(1).map((h) =>
-          String(h)
+          String(h ?? '')
             .replace(/[\n\r]+/g, ' ')
             .replace(/\s+/g, ' ')
             .trim(),
@@ -379,13 +470,14 @@ export class ImportService {
         const values = (row.values as any[]).slice(1);
 
         headers.forEach((header, index) => {
+          if (!header) return;
           let val = values[index];
           if (val && typeof val === 'object' && 'result' in val)
-            val = val.result;
+            val = (val as any).result;
           if (val && typeof val === 'object' && 'text' in val) {
-            rowData[header] = val.text;
+            rowData[header] = (val as any).text;
           } else if (val && typeof val === 'object' && 'hyperlink' in val) {
-            rowData[header] = val.text || val.hyperlink;
+            rowData[header] = (val as any).text || (val as any).hyperlink;
           } else if (val && typeof val === 'object' && !(val instanceof Date)) {
             // Ignore unhandled objects like unresolved formulas
             rowData[header] = null;

@@ -54,7 +54,7 @@ export default function ImportPage() {
           Importar Datos
         </h1>
         <p style={{ color: 'var(--color-text-muted)' }}>
-          Sube tu archivo de Excel de pruebas (Datos_Prueba.xlsx) para poblar la base de datos con Clientes, Cotizaciones, Órdenes y Equipos.
+          Sube un archivo Excel con la hoja de clientes (columnas como COD_CLIENTE, NombreEmpresa/RAZON_SOCIAL, NIT, Contacto, Telefono, Email, Direccion, Ciudad, Estado). Los clientes existentes se actualizan por NIT o código.
         </p>
       </div>
 

@@ -254,22 +254,6 @@ function LoginContent() {
               Continuar con Google
             </motion.button>
           </form>
-
-          {/* Hint */}
-          <div style={{
-            marginTop: 24,
-            padding: '12px 16px',
-            background: 'var(--color-surface-2)',
-            borderRadius: 'var(--radius-md)',
-            border: '1px solid var(--color-border)',
-          }}>
-            <p style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', lineHeight: 1.8 }}>
-              <strong style={{ color: 'var(--color-text)' }}>Credenciales de prueba:</strong><br />
-              admin@labtronix.com · <span style={{ fontFamily: 'var(--font-mono)' }}>Admin2026!</span><br />
-              comercial@labtronix.com · <span style={{ fontFamily: 'var(--font-mono)' }}>Comercial2026!</span><br />
-              tecnico@labtronix.com · <span style={{ fontFamily: 'var(--font-mono)' }}>Tecnico2026!</span>
-            </p>
-          </div>
         </div>
 
         <p style={{
